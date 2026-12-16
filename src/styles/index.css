@@ -1,0 +1,93 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------- Design tokens: "sumi" ink, "washi" paper, one accent thread ---------- */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: 10 12 18;
+  --surface: 20 23 33;
+  --fg: 238 234 227;
+  --muted: 148 151 162;
+  --accent: 110 214 214;
+  --line: 255 255 255;
+  --line-a: 0.1;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: 241 238 231;
+  --surface: 250 248 244;
+  --fg: 20 22 30;
+  --muted: 96 99 110;
+  --accent: 14 116 122;
+  --line: 20 22 30;
+  --line-a: 0.14;
+}
+
+@layer base {
+  html {
+    background: rgb(var(--bg));
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-bg font-sans text-fg antialiased;
+    overflow-x: hidden;
+  }
+  ::selection {
+    background: rgb(var(--accent) / 0.35);
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+}
+
+/* Lenis recommended rules */
+html.lenis,
+html.lenis body { height: auto; }
+.lenis.lenis-smooth { scroll-behavior: auto !important; }
+.lenis.lenis-stopped { overflow: hidden; }
+
+/* ---------- Atmosphere ---------- */
+.hero-glow {
+  background:
+    radial-gradient(60% 55% at 72% 46%, rgb(var(--accent) / 0.11), transparent 70%),
+    radial-gradient(90% 70% at 50% 110%, rgb(var(--bg)), transparent 60%);
+}
+.cloud-glow {
+  background: radial-gradient(closest-side, rgb(var(--accent) / 0.28), transparent 72%);
+}
+
+/* ---------- Story sections (Problem / Solution) ---------- */
+.beat-title {
+  font-family: theme('fontFamily.display');
+  font-weight: 500;
+  font-size: clamp(2rem, 5.2vw, 4.75rem);
+  line-height: 1.04;
+  letter-spacing: -0.015em;
+}
+
+/* ---------- Motion: initial states only exist when motion is allowed ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .hero [data-char],
+  .download [data-char] { visibility: hidden; }
+  .hero [data-hero-fade] { opacity: 0; }
+  .hero [data-hero-canvas] { opacity: 0; }
+  .hero [data-intro] [data-mark-stroke] { stroke-dashoffset: 1; }
+  .hero [data-mark-kanji] { opacity: 0; }
+  .download [data-dl-fade] { opacity: 0; }
+  .nav-enter { animation: nav-in 0.9s 2.6s both cubic-bezier(0.22, 1, 0.36, 1); }
+  .hint-dot { animation: hint-travel 2.2s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+  .story [data-beat] { opacity: 0; visibility: hidden; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero [data-intro] { display: none; }
+  /* Story sections become plain, readable text blocks. */
+  .story { height: auto !important; min-height: 0 !important; }
+  .story-decor { display: none; }
+  .story-beats { position: relative !important; inset: auto !important; padding: 5rem 1.5rem; gap: 3rem; }
+  .story-beats > * { grid-row: auto !important; }
+}
