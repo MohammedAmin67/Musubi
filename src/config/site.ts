@@ -17,7 +17,6 @@ function parseHttpsUrl(value: string | undefined): string | null {
 
 export const site = {
   name: 'Musubi',
-  kanji: '結び',
   /** null until a real installer is published. Set VITE_DOWNLOAD_URL to enable the button. */
   downloadUrl: parseHttpsUrl(import.meta.env.VITE_DOWNLOAD_URL),
   releaseNotesUrl: parseHttpsUrl(import.meta.env.VITE_RELEASE_NOTES_URL),

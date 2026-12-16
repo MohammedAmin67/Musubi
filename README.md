@@ -1,13 +1,49 @@
-# Musubi 結び: website
+# Musubi
 
-Cinematic, scroll-driven site for the Musubi Windows app. React + TypeScript + Vite + Tailwind + GSAP/ScrollTrigger + Three.js (R3F) + Lenis.
+**Your downloads. Always connected.**
 
-```bash
-npm install
-npm run dev        # http://localhost:5173
-npm run build      # strict typecheck + production build
-```
+Musubi (結び) is a Windows desktop application in development, designed to automatically back up downloaded files to Google Drive.
 
-Copy `.env.example` to `.env` to configure the download URL, version and release notes. Leave them empty and the site shows "Coming soon" with no download link.
+Its purpose is simple: keep your important downloads safe, accessible and connected to the cloud — even when you switch computers, reinstall Windows or accidentally remove local files.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design direction and animation plan.
+## Overview
+
+Musubi works around a dedicated `Musubi Downloads` folder.
+
+Once configured, your browser saves downloads to this folder. Musubi is designed to detect completed downloads and back them up to your Google Drive automatically, preserving the original folder structure.
+
+## Planned Features
+
+- **Automatic backups** — Monitor a designated downloads folder and upload completed files.
+- **Google Drive integration** — Connect your Google account for cloud storage.
+- **Background synchronisation** — Process uploads without interrupting your workflow.
+- **Upload management** — Track activity, progress and failed uploads.
+- **File exclusions** — Exclude selected folders, file types or individual files.
+- **Storage management** — Configure a storage allocation and monitor usage.
+- **Deletion controls** — Optional deletion synchronisation with a recovery grace period.
+- **Windows integration** — System tray support and automatic startup.
+
+_These are planned capabilities; implementation is ongoing._
+
+## Technology Stack
+
+| Component         | Technology              |
+| ----------------- | ----------------------- |
+| Desktop framework | Electron                |
+| Frontend          | React, TypeScript, Vite |
+| Styling           | Tailwind CSS            |
+| Animations        | GSAP, Three.js          |
+| Runtime           | Node.js, TypeScript     |
+| Cloud storage     | Google Drive API v3     |
+| Database          | SQLite                  |
+| File monitoring   | Chokidar                |
+
+## Project Status
+
+Musubi is currently in early development.
+
+The official website and visual identity are being developed alongside the Windows desktop application. The desktop synchronisation functionality is not yet available as a production release.
+
+---
+
+**Musubi (結び)** — Keeping your downloads connected.
