@@ -33,18 +33,7 @@ export function Hero() {
         data-intro
         className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-bg"
         aria-hidden="true"
-      >
-        <div className="flex flex-col items-center gap-6 text-fg">
-          <LogoMark size={132} strokeWidth={1.4} />
-          <span
-            data-mark-kanji
-            lang="ja"
-            className="font-display text-2xl tracking-[0.4em] text-muted"
-          >
-            {site.kanji}
-          </span>
-        </div>
-      </div>
+      ></div>
 
       <div
         data-hero-copy

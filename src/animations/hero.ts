@@ -18,12 +18,6 @@ export const setupHero: SectionSetup = (root, mm) => {
         { strokeDashoffset: 1 },
         { strokeDashoffset: 0, duration: 1.9, ease: "power2.inOut" },
       )
-      .fromTo(
-        q("[data-mark-kanji]"),
-        { autoAlpha: 0, y: 10 },
-        { autoAlpha: 1, y: 0, duration: 0.9 },
-        "-=0.9",
-      )
       .to(
         q("[data-intro]"),
         { autoAlpha: 0, scale: 0.9, duration: 0.9, ease: "power2.in" },
