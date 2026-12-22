@@ -24,7 +24,6 @@ export function OnboardingLayout({ step, children }: { step: (typeof STEPS)[numb
         <div className="mb-8 flex items-center gap-3">
           <LogoMark size={30} />
           <span className="font-display text-2xl">Musubi</span>
-          <span lang="ja" className="font-display text-base text-muted">結び</span>
         </div>
 
         <ol aria-label="Setup progress" className="mb-10 flex items-center gap-3 text-xs">

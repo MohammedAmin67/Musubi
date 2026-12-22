@@ -9,6 +9,7 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.renderer.json",
     "package:win": "npm run build && electron-builder --win",
+    "test:database": "node --experimental-strip-types --test test/database.test.ts",
     "typecheck:renderer": "tsc --noEmit -p tsconfig.renderer.json"
   },
   "dependencies": {

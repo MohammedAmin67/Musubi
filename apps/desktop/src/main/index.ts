@@ -7,11 +7,32 @@ import {
 } from "electron";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { AppVersionSchema } from "@musubi/contracts";
+import type { DatabaseSync } from "node:sqlite";
+import {
+  AppInfoSchema,
+  AppVersionSchema,
+  DashboardSnapshotSchema,
+  ExclusionIdInputSchema,
+  ExclusionSchema,
+  NewExclusionSchema,
+  SetExclusionEnabledInputSchema,
+  SettingsPatchSchema,
+  SettingsSchema,
+} from "@musubi/contracts";
+import { closeDatabase, initializeDatabase } from "./database";
+import { getDashboardSnapshot } from "./repositories/dashboardRepository";
+import {
+  addExclusion,
+  getExclusions,
+  removeExclusion,
+  setExclusionEnabled,
+} from "./repositories/exclusionsRepository";
+import { getSettings, updateSettings } from "./repositories/settingsRepository";
 
 const rendererPath = join(__dirname, "../renderer/index.html");
 let rendererTarget: URL | undefined;
 let mainWindow: BrowserWindow | null = null;
+let database: DatabaseSync | undefined;
 
 function isLoopbackHost(hostname: string): boolean {
   return ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
@@ -84,6 +105,19 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function requireDatabase(): DatabaseSync {
+  if (!database) {
+    throw new Error("The Musubi database has not been initialized.");
+  }
+  return database;
+}
+
+function assertTrustedIpc(event: IpcMainInvokeEvent): void {
+  if (!isTrustedIpcSender(event)) {
+    throw new Error("Rejected IPC request from an untrusted renderer.");
+  }
+}
+
 function createWindow(): void {
   if (!rendererTarget) {
     throw new Error("The renderer target has not been initialized.");
@@ -144,14 +178,67 @@ function createWindow(): void {
 }
 
 ipcMain.handle("app:get-version", (event) => {
-  if (!isTrustedIpcSender(event)) {
-    throw new Error("Rejected IPC request from an untrusted renderer.");
-  }
-
+  assertTrustedIpc(event);
   return AppVersionSchema.parse(app.getVersion());
 });
 
+ipcMain.handle("app:get-info", (event) => {
+  assertTrustedIpc(event);
+  return AppInfoSchema.parse({
+    name: "Musubi",
+    version: app.getVersion(),
+    platform: process.platform,
+  });
+});
+
+ipcMain.handle("dashboard:get-snapshot", (event) => {
+  assertTrustedIpc(event);
+  const activeDatabase = requireDatabase();
+  const snapshot = getDashboardSnapshot(
+    activeDatabase,
+    getSettings(activeDatabase),
+  );
+  return DashboardSnapshotSchema.parse(snapshot);
+});
+
+ipcMain.handle("settings:get", (event) => {
+  assertTrustedIpc(event);
+  return SettingsSchema.parse(getSettings(requireDatabase()));
+});
+
+ipcMain.handle("settings:update", (event, input: unknown) => {
+  assertTrustedIpc(event);
+  const patch = SettingsPatchSchema.parse(input);
+  return SettingsSchema.parse(updateSettings(requireDatabase(), patch));
+});
+
+ipcMain.handle("exclusions:list", (event) => {
+  assertTrustedIpc(event);
+  return ExclusionSchema.array().parse(getExclusions(requireDatabase()));
+});
+
+ipcMain.handle("exclusions:add", (event, input: unknown) => {
+  assertTrustedIpc(event);
+  const exclusion = NewExclusionSchema.parse(input);
+  return ExclusionSchema.parse(addExclusion(requireDatabase(), exclusion));
+});
+
+ipcMain.handle("exclusions:remove", (event, input: unknown) => {
+  assertTrustedIpc(event);
+  const exclusionId = ExclusionIdInputSchema.parse(input);
+  removeExclusion(requireDatabase(), exclusionId);
+});
+
+ipcMain.handle("exclusions:set-enabled", (event, input: unknown) => {
+  assertTrustedIpc(event);
+  const exclusionUpdate = SetExclusionEnabledInputSchema.parse(input);
+  return ExclusionSchema.parse(
+    setExclusionEnabled(requireDatabase(), exclusionUpdate),
+  );
+});
+
 app.whenReady().then(() => {
+  database = initializeDatabase(app.getPath("userData"));
   rendererTarget = resolveRendererTarget();
   createWindow();
 
@@ -167,6 +254,25 @@ app.whenReady().then(() => {
     `The application could not be initialized.\n\n${describeError(error)}`
   );
   app.quit();
+});
+
+app.on("before-quit", () => {
+  const activeDatabase = database;
+  database = undefined;
+  if (!activeDatabase) {
+    return;
+  }
+
+  try {
+    closeDatabase(activeDatabase);
+  } catch (error) {
+    const message = describeError(error);
+    console.error("Failed to close the Musubi database:", error);
+    dialog.showErrorBox(
+      "Musubi database shutdown error",
+      `The application could not close its database cleanly.\n\n${message}`,
+    );
+  }
 });
 
 app.on("window-all-closed", () => {
