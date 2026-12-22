@@ -72,13 +72,17 @@ html.lenis body { height: auto; }
 /* ---------- Motion: initial states only exist when motion is allowed ---------- */
 @media (prefers-reduced-motion: no-preference) {
   .hero [data-char],
-  .download [data-char] { visibility: hidden; }
+  .download [data-char],
+  .features [data-char],
+  .security [data-char] { visibility: hidden; }
+  .features [data-fade],
+  .security [data-fade] { opacity: 0; }
   .hero [data-hero-fade] { opacity: 0; }
   .hero [data-hero-canvas] { opacity: 0; }
   .hero [data-intro] [data-mark-stroke] { stroke-dashoffset: 1; }
+  .hero [data-mark-kanji] { opacity: 0; }
   .download [data-dl-fade] { opacity: 0; }
   .nav-enter { animation: nav-in 0.9s 2.6s both cubic-bezier(0.22, 1, 0.36, 1); }
-  .hint-dot { animation: hint-travel 2.2s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
   .story [data-beat] { opacity: 0; visibility: hidden; }
 }
 
@@ -89,4 +93,6 @@ html.lenis body { height: auto; }
   .story-decor { display: none; }
   .story-beats { position: relative !important; inset: auto !important; padding: 5rem 1.5rem; gap: 3rem; }
   .story-beats > * { grid-row: auto !important; }
+  /* The product showcase keeps its (static) window; only the animation is dropped. */
+  .showcase .story-decor { display: flex; position: relative; inset: auto; padding: 6rem 1rem 0; justify-content: center; }
 }

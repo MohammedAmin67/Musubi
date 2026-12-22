@@ -3,11 +3,19 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "desktop:dev": "npm run dev --workspace @musubi/desktop",
+    "desktop:build": "npm run build --workspace @musubi/desktop",
+    "desktop:typecheck": "npm run typecheck --workspace @musubi/desktop",
+    "desktop:package:win": "npm run package:win --workspace @musubi/desktop"
   },
   "dependencies": {
     "@react-three/fiber": "^8.17.10",

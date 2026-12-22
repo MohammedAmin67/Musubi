@@ -38,6 +38,21 @@ _These are planned capabilities; implementation is ongoing._
 | Database          | SQLite                  |
 | File monitoring   | Chokidar                |
 
+## Local Development
+
+Use Node.js 22.12 or newer with npm. From the repository root:
+
+```powershell
+npm install
+npm run dev                 # Existing website
+npm run desktop:dev         # Electron desktop shell
+npm run desktop:typecheck
+npm run desktop:build
+npm run desktop:package:win # Unsigned Windows installer
+```
+
+The Electron desktop application includes a React-based renderer. Core backend services, Google Drive integration and persistent synchronisation functionality are still under development.
+
 ## Project Status
 
 Musubi is currently in early development.

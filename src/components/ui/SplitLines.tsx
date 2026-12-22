@@ -1,3 +1,5 @@
+import { Fragment } from 'react';
+
 interface SplitLinesProps {
   lines: readonly string[];
 }
@@ -14,14 +16,17 @@ export function SplitLines({ lines }: SplitLinesProps) {
         return (
           <span key={li} className="block overflow-hidden pb-[0.14em]">
             {words.map((word, wi) => (
-              <span key={wi} className="inline-block whitespace-nowrap">
-                {[...word].map((char, ci) => (
-                  <span key={ci} data-char className="inline-block will-change-transform">
-                    {char}
-                  </span>
-                ))}
-                {wi < words.length - 1 ? '\u00A0' : null}
-              </span>
+              <Fragment key={wi}>
+                <span className="inline-block whitespace-nowrap">
+                  {[...word].map((char, ci) => (
+                    <span key={ci} data-char className="inline-block will-change-transform">
+                      {char}
+                    </span>
+                  ))}
+                </span>
+                {/* A normal space between words, so long lines wrap on narrow screens instead of being clipped by the mask. */}
+                {wi < words.length - 1 ? ' ' : null}
+              </Fragment>
             ))}
           </span>
         );

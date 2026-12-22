@@ -1,0 +1,113 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Tokens mirror the Musubi website: sumi ink, washi paper, one accent thread. */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: 10 12 18;
+  --surface: 20 23 33;
+  --fg: 238 234 227;
+  --muted: 148 151 162;
+  --accent: 110 214 214;
+  --warn: 232 184 96;
+  --danger: 240 128 118;
+  --line: 255 255 255;
+  --line-a: 0.1;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: 241 238 231;
+  --surface: 250 248 244;
+  --fg: 20 22 30;
+  --muted: 96 99 110;
+  --accent: 14 116 122;
+  --warn: 150 96 8;
+  --danger: 178 52 44;
+  --line: 20 22 30;
+  --line-a: 0.14;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-bg font-sans text-fg antialiased;
+    overflow: hidden;
+    cursor: default;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  /* Data people may want to copy stays selectable. */
+  .selectable,
+  input,
+  textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  ::selection {
+    background: rgb(var(--accent) / 0.35);
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent));
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  button:not(:disabled),
+  a[href]:not([aria-disabled='true']),
+  [role='button']:not([aria-disabled='true']),
+  [role='switch']:not(:disabled):not([aria-disabled='true']),
+  [role='radio']:not(:disabled):not([aria-disabled='true']),
+  [role='tab']:not([aria-disabled='true']),
+  input[type='button']:not(:disabled),
+  input[type='submit']:not(:disabled),
+  input[type='reset']:not(:disabled),
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  input:not([type='button']):not([type='submit']):not([type='reset']):not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='image']):not(:disabled),
+  textarea:not(:disabled) {
+    cursor: text;
+  }
+
+  :disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+  dialog {
+    color: inherit;
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.6);
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(var(--fg) / 0.16);
+    border-radius: 999px;
+    border: 2px solid rgb(var(--bg));
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgb(var(--fg) / 0.28);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

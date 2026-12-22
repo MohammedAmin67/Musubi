@@ -2,8 +2,12 @@ import { useEffect } from 'react';
 import { Footer } from '@/components/layout/Footer';
 import { Nav } from '@/components/layout/Nav';
 import { Download } from '@/components/sections/Download';
+import { Features } from '@/components/sections/Features';
 import { Hero } from '@/components/sections/Hero';
+import { HowItWorks } from '@/components/sections/HowItWorks';
 import { Problem } from '@/components/sections/Problem';
+import { Security } from '@/components/sections/Security';
+import { Showcase } from '@/components/sections/Showcase';
 import { Solution } from '@/components/sections/Solution';
 import { useSmoothScroll } from '@/hooks/useSmoothScroll';
 import { ScrollTrigger } from '@/lib/gsap';
@@ -32,7 +36,11 @@ export default function App() {
         <Hero />
         <Problem />
         <Solution />
-        {/* TODO next: HowItWorks, Showcase (pinned app mockup), Features, Security. Order matters: pinned sections must mount in document order. */}
+        {/* Pinned sections (Hero, Problem, Solution, HowItWorks, Showcase) must stay in document order. */}
+        <HowItWorks />
+        <Showcase />
+        <Features />
+        <Security />
         <Download />
       </main>
       <Footer />
