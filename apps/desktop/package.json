@@ -9,13 +9,15 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.renderer.json",
     "package:win": "npm run build && electron-builder --win",
-    "test:database": "node --experimental-strip-types --test test/database.test.ts",
+    "test:database": "node --experimental-strip-types --test test/database.test.ts test/uploadQueueService.test.ts",
+    "test:watcher": "node --experimental-strip-types --test test/folderWatcherService.test.ts",
     "typecheck:renderer": "tsc --noEmit -p tsconfig.renderer.json"
   },
   "dependencies": {
     "@fontsource-variable/hanken-grotesk": "^5.3.1",
     "@fontsource/shippori-mincho-b1": "^5.3.1",
     "@musubi/contracts": "1.0.0",
+    "chokidar": "^6.0.1",
     "lucide-react": "^0.460.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

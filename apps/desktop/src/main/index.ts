@@ -5,7 +5,7 @@ import {
   ipcMain,
   type IpcMainInvokeEvent
 } from "electron";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -20,6 +20,8 @@ import {
   SettingsSchema,
 } from "@musubi/contracts";
 import { closeDatabase, initializeDatabase } from "./database";
+import { FolderWatcherService } from "./services/folderWatcherService";
+import { queueCompletedFile } from "./services/uploadQueueService";
 import { getDashboardSnapshot } from "./repositories/dashboardRepository";
 import {
   addExclusion,
@@ -33,6 +35,18 @@ const rendererPath = join(__dirname, "../renderer/index.html");
 let rendererTarget: URL | undefined;
 let mainWindow: BrowserWindow | null = null;
 let database: DatabaseSync | undefined;
+let shutdownStarted = false;
+const folderWatcher = new FolderWatcherService((filePath) => {
+  const result = queueCompletedFile(requireDatabase(), filePath, getExclusions);
+  if (result.kind === "unavailable" || result.kind === "changed") {
+    throw new Error(
+      `The completed file could not be safely queued (${result.kind}).`,
+    );
+  }
+  if (result.kind === "queued") {
+    console.info(`Queued completed file: ${basename(filePath)}`);
+  }
+});
 
 function isLoopbackHost(hostname: string): boolean {
   return ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
@@ -206,10 +220,19 @@ ipcMain.handle("settings:get", (event) => {
   return SettingsSchema.parse(getSettings(requireDatabase()));
 });
 
-ipcMain.handle("settings:update", (event, input: unknown) => {
+ipcMain.handle("settings:update", async (event, input: unknown) => {
   assertTrustedIpc(event);
   const patch = SettingsPatchSchema.parse(input);
-  return SettingsSchema.parse(updateSettings(requireDatabase(), patch));
+  const activeDatabase = requireDatabase();
+  const previousSettings = getSettings(activeDatabase);
+  const settings = updateSettings(activeDatabase, patch);
+  if (
+    previousSettings.backupEnabled !== settings.backupEnabled ||
+    previousSettings.watchFolderPath !== settings.watchFolderPath
+  ) {
+    await folderWatcher.configure(settings);
+  }
+  return SettingsSchema.parse(settings);
 });
 
 ipcMain.handle("exclusions:list", (event) => {
@@ -237,8 +260,9 @@ ipcMain.handle("exclusions:set-enabled", (event, input: unknown) => {
   );
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   database = initializeDatabase(app.getPath("userData"));
+  await folderWatcher.configure(getSettings(database));
   rendererTarget = resolveRendererTarget();
   createWindow();
 
@@ -256,23 +280,30 @@ app.whenReady().then(() => {
   app.quit();
 });
 
-app.on("before-quit", () => {
-  const activeDatabase = database;
-  database = undefined;
-  if (!activeDatabase) {
+app.on("before-quit", (event) => {
+  if (shutdownStarted) {
     return;
   }
 
-  try {
-    closeDatabase(activeDatabase);
-  } catch (error) {
-    const message = describeError(error);
-    console.error("Failed to close the Musubi database:", error);
-    dialog.showErrorBox(
-      "Musubi database shutdown error",
-      `The application could not close its database cleanly.\n\n${message}`,
-    );
-  }
+  event.preventDefault();
+  shutdownStarted = true;
+  void folderWatcher.stop().then(() => {
+    const activeDatabase = database;
+    database = undefined;
+    if (activeDatabase) {
+      try {
+        closeDatabase(activeDatabase);
+      } catch (error) {
+        const message = describeError(error);
+        console.error("Failed to close the Musubi database:", error);
+        dialog.showErrorBox(
+          "Musubi database shutdown error",
+          `The application could not close its database cleanly.\n\n${message}`,
+        );
+      }
+    }
+    app.quit();
+  });
 });
 
 app.on("window-all-closed", () => {
