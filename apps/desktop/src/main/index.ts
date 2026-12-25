@@ -3,9 +3,11 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  safeStorage,
+  shell,
   type IpcMainInvokeEvent
 } from "electron";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -14,13 +16,19 @@ import {
   DashboardSnapshotSchema,
   ExclusionIdInputSchema,
   ExclusionSchema,
+  DriveConnectionSchema,
+  NoInputSchema,
   NewExclusionSchema,
   SetExclusionEnabledInputSchema,
   SettingsPatchSchema,
   SettingsSchema,
 } from "@musubi/contracts";
 import { closeDatabase, initializeDatabase } from "./database";
+import { loadDevelopmentEnvironment } from "./services/developmentEnvironment";
 import { FolderWatcherService } from "./services/folderWatcherService";
+import { loadGoogleOAuthClientId } from "./services/googleOAuthConfig";
+import { GoogleOAuthService } from "./services/googleOAuthService";
+import { GoogleTokenStore } from "./services/googleTokenStore";
 import { queueCompletedFile } from "./services/uploadQueueService";
 import { getDashboardSnapshot } from "./repositories/dashboardRepository";
 import {
@@ -35,6 +43,8 @@ const rendererPath = join(__dirname, "../renderer/index.html");
 let rendererTarget: URL | undefined;
 let mainWindow: BrowserWindow | null = null;
 let database: DatabaseSync | undefined;
+let googleOAuthClientId: string | undefined;
+let googleOAuthService: GoogleOAuthService | undefined;
 let shutdownStarted = false;
 const folderWatcher = new FolderWatcherService((filePath) => {
   const result = queueCompletedFile(requireDatabase(), filePath, getExclusions);
@@ -126,6 +136,13 @@ function requireDatabase(): DatabaseSync {
   return database;
 }
 
+function requireGoogleOAuthService(): GoogleOAuthService {
+  if (!googleOAuthService) {
+    throw new Error("Google sign-in has not been initialized.");
+  }
+  return googleOAuthService;
+}
+
 function assertTrustedIpc(event: IpcMainInvokeEvent): void {
   if (!isTrustedIpcSender(event)) {
     throw new Error("Rejected IPC request from an untrusted renderer.");
@@ -205,14 +222,49 @@ ipcMain.handle("app:get-info", (event) => {
   });
 });
 
-ipcMain.handle("dashboard:get-snapshot", (event) => {
+ipcMain.handle("dashboard:get-snapshot", async (event) => {
   assertTrustedIpc(event);
   const activeDatabase = requireDatabase();
   const snapshot = getDashboardSnapshot(
     activeDatabase,
     getSettings(activeDatabase),
   );
+  snapshot.driveConnection = DriveConnectionSchema.parse(
+    await requireGoogleOAuthService().getConnection(),
+  );
   return DashboardSnapshotSchema.parse(snapshot);
+});
+
+ipcMain.handle("drive:get-connection", async (event, input: unknown) => {
+  assertTrustedIpc(event);
+  NoInputSchema.parse(input);
+  return DriveConnectionSchema.parse(
+    await requireGoogleOAuthService().getConnection(),
+  );
+});
+
+ipcMain.handle("drive:connect", (event, input: unknown) => {
+  assertTrustedIpc(event);
+  NoInputSchema.parse(input);
+  return requireGoogleOAuthService().connect().then((connection) =>
+    DriveConnectionSchema.parse(connection),
+  );
+});
+
+ipcMain.handle("drive:cancel-authorization", (event, input: unknown) => {
+  assertTrustedIpc(event);
+  NoInputSchema.parse(input);
+  return requireGoogleOAuthService()
+    .cancelAuthorization()
+    .then((connection) => DriveConnectionSchema.parse(connection));
+});
+
+ipcMain.handle("drive:disconnect", (event, input: unknown) => {
+  assertTrustedIpc(event);
+  NoInputSchema.parse(input);
+  return requireGoogleOAuthService()
+    .disconnect()
+    .then((connection) => DriveConnectionSchema.parse(connection));
 });
 
 ipcMain.handle("settings:get", (event) => {
@@ -261,6 +313,16 @@ ipcMain.handle("exclusions:set-enabled", (event, input: unknown) => {
 });
 
 app.whenReady().then(async () => {
+  loadDevelopmentEnvironment(
+    resolve(app.getAppPath(), "..", "..", ".env"),
+    app.isPackaged,
+  );
+  googleOAuthClientId = loadGoogleOAuthClientId();
+  googleOAuthService = new GoogleOAuthService({
+    clientId: googleOAuthClientId,
+    tokenStore: new GoogleTokenStore(app.getPath("userData"), safeStorage),
+    openExternal: (url) => shell.openExternal(url),
+  });
   database = initializeDatabase(app.getPath("userData"));
   await folderWatcher.configure(getSettings(database));
   rendererTarget = resolveRendererTarget();
@@ -287,7 +349,10 @@ app.on("before-quit", (event) => {
 
   event.preventDefault();
   shutdownStarted = true;
-  void folderWatcher.stop().then(() => {
+  void Promise.all([
+    folderWatcher.stop(),
+    googleOAuthService?.shutdown() ?? Promise.resolve(),
+  ]).then(() => {
     const activeDatabase = database;
     database = undefined;
     if (activeDatabase) {

@@ -5,13 +5,17 @@ import {
   DashboardSnapshotSchema,
   ExclusionIdInputSchema,
   ExclusionSchema,
+  DriveConnectionSchema,
+  NoInputSchema,
   NewExclusionSchema,
   SetExclusionEnabledInputSchema,
   SettingsPatchSchema,
   SettingsSchema,
   type DesktopApi,
+  type GoogleOAuthApi,
   type Exclusion,
   type ExclusionIdInput,
+  type DriveConnection,
   type NewExclusion,
   type SetExclusionEnabledInput,
   type Settings,
@@ -28,6 +32,30 @@ const desktopApi = Object.freeze({
   async getDashboardSnapshot() {
     return DashboardSnapshotSchema.parse(
       await ipcRenderer.invoke("dashboard:get-snapshot"),
+    );
+  },
+  async getGoogleDriveConnection(): Promise<DriveConnection> {
+    NoInputSchema.parse(undefined);
+    return DriveConnectionSchema.parse(
+      await ipcRenderer.invoke("drive:get-connection"),
+    );
+  },
+  async connectGoogleDrive(): Promise<DriveConnection> {
+    NoInputSchema.parse(undefined);
+    return DriveConnectionSchema.parse(
+      await ipcRenderer.invoke("drive:connect"),
+    );
+  },
+  async cancelGoogleDriveAuthorization(): Promise<DriveConnection> {
+    NoInputSchema.parse(undefined);
+    return DriveConnectionSchema.parse(
+      await ipcRenderer.invoke("drive:cancel-authorization"),
+    );
+  },
+  async disconnectGoogleDrive(): Promise<DriveConnection> {
+    NoInputSchema.parse(undefined);
+    return DriveConnectionSchema.parse(
+      await ipcRenderer.invoke("drive:disconnect"),
     );
   },
   async getSettings(): Promise<Settings> {
@@ -62,6 +90,6 @@ const desktopApi = Object.freeze({
       await ipcRenderer.invoke("exclusions:set-enabled", parsedInput),
     );
   },
-}) satisfies DesktopApi;
+}) satisfies DesktopApi & GoogleOAuthApi;
 
 contextBridge.exposeInMainWorld("musubi", desktopApi);

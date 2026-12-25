@@ -3,6 +3,8 @@ dist
 out
 release
 .env
+.env.*
+!.env.example
 .env.local
 *.log
 .DS_Store

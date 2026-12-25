@@ -10,6 +10,9 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.renderer.json",
     "package:win": "npm run build && electron-builder --win",
     "test:database": "node --experimental-strip-types --test test/database.test.ts test/uploadQueueService.test.ts",
+    "test:environment": "node --experimental-strip-types --test test/developmentEnvironment.test.ts",
+    "test:oauth-config": "node --experimental-strip-types --test test/googleOAuthConfig.test.ts",
+    "test:oauth": "node --experimental-strip-types --test test/googleOAuthService.test.ts test/googleTokenStore.test.ts",
     "test:watcher": "node --experimental-strip-types --test test/folderWatcherService.test.ts",
     "typecheck:renderer": "tsc --noEmit -p tsconfig.renderer.json"
   },

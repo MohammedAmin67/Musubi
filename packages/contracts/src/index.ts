@@ -12,6 +12,7 @@ export const BytesSchema = z.number().int().nonnegative();
 export const PositiveBytesSchema = z.number().int().positive();
 export const IsoDateTimeSchema = z.string().datetime({ offset: true });
 export const NonEmptyStringSchema = z.string().min(1);
+export const NoInputSchema = z.undefined();
 
 export const AppInfoSchema = z.object({
   name: z.literal("Musubi"),
@@ -283,4 +284,11 @@ export interface DesktopApi {
   addExclusion(input: NewExclusion): Promise<Exclusion>;
   removeExclusion(input: ExclusionIdInput): Promise<void>;
   setExclusionEnabled(input: SetExclusionEnabledInput): Promise<Exclusion>;
+}
+
+export interface GoogleOAuthApi {
+  getGoogleDriveConnection(): Promise<DriveConnection>;
+  connectGoogleDrive(): Promise<DriveConnection>;
+  cancelGoogleDriveAuthorization(): Promise<DriveConnection>;
+  disconnectGoogleDrive(): Promise<DriveConnection>;
 }
