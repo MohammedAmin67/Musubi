@@ -274,7 +274,14 @@ export const DEFAULT_PERSISTED_SETTINGS: Settings = Object.freeze({
   deletionGracePeriodMs: DELETION_GRACE_PERIOD_MS,
 });
 
-export interface DesktopApi {
+export interface GoogleOAuthApi {
+  getGoogleDriveConnection(): Promise<DriveConnection>;
+  connectGoogleDrive(): Promise<DriveConnection>;
+  cancelGoogleDriveAuthorization(): Promise<DriveConnection>;
+  disconnectGoogleDrive(): Promise<DriveConnection>;
+}
+
+export interface DesktopApi extends GoogleOAuthApi {
   getAppVersion(): Promise<AppVersion>;
   getAppInfo(): Promise<AppInfo>;
   getDashboardSnapshot(): Promise<DashboardSnapshot>;
@@ -284,11 +291,4 @@ export interface DesktopApi {
   addExclusion(input: NewExclusion): Promise<Exclusion>;
   removeExclusion(input: ExclusionIdInput): Promise<void>;
   setExclusionEnabled(input: SetExclusionEnabledInput): Promise<Exclusion>;
-}
-
-export interface GoogleOAuthApi {
-  getGoogleDriveConnection(): Promise<DriveConnection>;
-  connectGoogleDrive(): Promise<DriveConnection>;
-  cancelGoogleDriveAuthorization(): Promise<DriveConnection>;
-  disconnectGoogleDrive(): Promise<DriveConnection>;
 }

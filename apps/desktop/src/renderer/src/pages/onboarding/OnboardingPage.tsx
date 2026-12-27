@@ -1,11 +1,15 @@
-import { ArrowRight, Check, Cloud, FolderOpen, Globe, Loader2 } from 'lucide-react';
+import { ArrowRight, Cloud, FolderOpen, Globe } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { FolderPathField } from '@/components/domain/FolderPathField';
 import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
-import { StatusBadge } from '@/components/ui/StatusBadge';
+import { StatusBadge, type BadgeTone } from '@/components/ui/StatusBadge';
+import { DRIVE_STATE_LABEL } from '@/components/domain/statusMeta';
+import type { DriveConnection } from '@musubi/contracts';
+import { useGoogleDriveConnection, type GoogleDriveAction } from '@/hooks/useGoogleDriveConnection';
 import { navigate } from '@/hooks/useRoute';
 import { OnboardingLayout, STEPS } from '@/layouts/OnboardingLayout';
+import { useDashboard } from '@/state/DashboardProvider';
 import { useSettings } from '@/state/SettingsProvider';
 import { useToast } from '@/state/ToastProvider';
 import { useUiState } from '@/state/UiStateProvider';
@@ -65,38 +69,71 @@ function Folder() {
   );
 }
 
-function Drive() {
-  const { previewDrive, simulateDriveConnect } = useUiState();
+function driveTone(state: DriveConnection['state']): BadgeTone {
+  if (state === 'connected') return 'ok';
+  if (state === 'connecting') return 'accent';
+  if (state === 'disconnected') return 'muted';
+  if (state === 'error') return 'danger';
+  return 'warn';
+}
+
+function Drive({
+  connection,
+  action,
+  error,
+  connect,
+  cancel,
+  disconnect,
+}: {
+  connection: DriveConnection | null;
+  action: GoogleDriveAction;
+  error: Error | null;
+  connect: () => Promise<void>;
+  cancel: () => Promise<void>;
+  disconnect: () => Promise<void>;
+}) {
+  const state = connection?.state;
   return (
     <>
       <h1 tabIndex={-1} data-page-heading className={H}>Connect Google Drive.</h1>
       <p className="mt-4 text-muted">Google Drive is where your backed-up files are stored.</p>
-      <Banner tone="preview" className="mt-6" title="Preview only">No Google sign-in happens here and no account is connected. This step only shows how the screen will look.</Banner>
       <div className="mt-5 flex items-center justify-between rounded-xl border border-line bg-surface/60 px-5 py-5">
         <div className="flex items-center gap-3">
           <Cloud size={28} strokeWidth={1.25} className="text-accent" aria-hidden="true" />
           <div>
             <p className="font-medium">Google Drive</p>
-            <p className="text-xs text-muted">{previewDrive === 'connected' ? 'Shown as connected (preview). Nothing is actually connected.' : 'Not connected'}</p>
+            <p className="text-xs text-muted">{state ? DRIVE_STATE_LABEL[state] : 'Checking connection…'}</p>
           </div>
         </div>
-        {previewDrive === 'connected' ? (
-          <StatusBadge tone="accent" icon={<Check size={12} />}>Preview</StatusBadge>
+        {state ? (
+          state === 'connected' ? (
+            <div className="flex items-center gap-2">
+              <StatusBadge tone={driveTone(state)}>{DRIVE_STATE_LABEL[state]}</StatusBadge>
+              <Button variant="danger" onClick={() => void disconnect()} loading={action === 'disconnect'} disabled={action !== null}>Disconnect</Button>
+            </div>
+          ) : state === 'connecting' ? (
+            <Button onClick={() => void cancel()} loading={action === 'cancel'} disabled={action === 'cancel' || action === 'disconnect'}>Cancel sign-in</Button>
+          ) : (
+            <Button variant="primary" onClick={() => void connect()} loading={action === 'connect'} disabled={action !== null}>
+              {state === 'reauth-required' || state === 'error' ? 'Reconnect Google Drive' : 'Connect Google Drive'}
+            </Button>
+          )
         ) : (
-          <Button variant="primary" onClick={simulateDriveConnect} loading={previewDrive === 'connecting'} icon={previewDrive === 'connecting' ? <Loader2 size={16} /> : undefined}>Connect (preview)</Button>
+          <StatusBadge tone="muted">Checking</StatusBadge>
         )}
       </div>
+      {error && <p className="mt-3 text-sm text-danger" role="alert">{error.message}</p>}
       <div className="mt-8 flex gap-2">
         <Button onClick={() => go('folder')}>Back</Button>
-        <Button variant="primary" onClick={() => go('ready')}>{previewDrive === 'connected' ? 'Continue' : 'Skip for now'}</Button>
+        <Button variant="primary" onClick={() => go('ready')}>{state === 'connected' ? 'Continue' : 'Skip for now'}</Button>
       </div>
     </>
   );
 }
 
-function Ready() {
+function Ready({ connection }: { connection: DriveConnection | null }) {
   const { settings, update } = useSettings();
-  const { endOnboarding, previewDrive } = useUiState();
+  const { endOnboarding } = useUiState();
   const { notify } = useToast();
   const [saving, setSaving] = useState(false);
 
@@ -114,7 +151,7 @@ function Ready() {
 
   const rows: [string, string][] = [
     ['Folder', settings?.watchFolderPath ?? 'Not set'],
-    ['Google Drive', previewDrive === 'connected' ? 'Preview only, not really connected' : 'Not connected'],
+    ['Google Drive', connection ? DRIVE_STATE_LABEL[connection.state] : 'Checking connection…'],
     ['Backup', settings?.backupEnabled ? 'On' : 'Off'],
   ];
 
@@ -142,6 +179,8 @@ function Ready() {
 
 export function OnboardingPage({ step }: { step: string }) {
   const { settings } = useSettings();
+  const dashboard = useDashboard();
+  const drive = useGoogleDriveConnection({ refreshDashboard: dashboard.refresh });
   const id: StepId = STEPS.some((s) => s.id === step) ? (step as StepId) : 'welcome';
 
   // Later steps need a saved folder; send people back instead of showing a misleading summary.
@@ -158,8 +197,8 @@ export function OnboardingPage({ step }: { step: string }) {
     <OnboardingLayout step={id}>
       {id === 'welcome' && <Welcome />}
       {id === 'folder' && <Folder />}
-      {id === 'drive' && <Drive />}
-      {id === 'ready' && <Ready />}
+      {id === 'drive' && <Drive {...drive} />}
+      {id === 'ready' && <Ready connection={drive.connection} />}
     </OnboardingLayout>
   );
 }

@@ -3,6 +3,7 @@ import {
   AppVersionSchema,
   DashboardSnapshotSchema,
   DEFAULT_PERSISTED_SETTINGS,
+  DriveConnectionSchema,
   ExclusionIdInputSchema,
   ExclusionSchema,
   NewExclusionSchema,
@@ -228,6 +229,37 @@ export function createMockDesktopApi(): DesktopApi {
       if (state.scenario === 'api-failure') throw new Error('Preview: the dashboard request was rejected (simulated failure).');
       ensureTicker();
       return DashboardSnapshotSchema.parse(snapshot());
+    },
+    async getGoogleDriveConnection() {
+      await latency();
+      return DriveConnectionSchema.parse(state.connection);
+    },
+    async connectGoogleDrive() {
+      if (state.connection.state === 'connecting') {
+        throw new Error('Preview: Google sign-in is already in progress.');
+      }
+      state.connection = { state: 'connecting', lastCheckedAt: null };
+      emit();
+      await delay(state.scenario === 'slow' ? 1_500 : 400);
+      if (state.connection.state === 'connecting') {
+        state.connection = { state: 'connected', lastCheckedAt: new Date().toISOString() };
+        emit();
+      }
+      return DriveConnectionSchema.parse(state.connection);
+    },
+    async cancelGoogleDriveAuthorization() {
+      if (state.connection.state === 'connecting') {
+        state.connection = { state: 'disconnected', lastCheckedAt: null };
+        emit();
+      }
+      await latency();
+      return DriveConnectionSchema.parse(state.connection);
+    },
+    async disconnectGoogleDrive() {
+      state.connection = { state: 'disconnected', lastCheckedAt: null };
+      emit();
+      await latency();
+      return DriveConnectionSchema.parse(state.connection);
     },
     async getSettings() {
       await latency();

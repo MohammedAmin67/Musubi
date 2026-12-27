@@ -65,7 +65,7 @@ export function OverviewPage() {
         )}
 
         <div className="grid grid-cols-3 gap-4 max-[1099px]:grid-cols-1">
-          <DriveStatus connection={data.driveConnection} now={now} />
+          <DriveStatus connection={data.driveConnection} now={now} refreshDashboard={dash.refresh} />
           <Panel title="Files backed up">
             <p className="text-5xl font-medium tabular-nums">{formatCount(data.summary.filesBackedUp)}</p>
             <p className="mt-2 text-sm text-muted">
