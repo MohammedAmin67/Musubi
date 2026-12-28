@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, test } from 'node:test';
 import { resolve } from 'node:path';
+import type { DesktopApi, DriveConnection } from '@musubi/contracts';
 import { JSDOM } from 'jsdom';
 import { createServer } from 'vite';
 
@@ -78,7 +79,11 @@ test('renderer API selects the typed bridge and supports Google connection actio
   });
 });
 
-async function withApiOverride(method, replacement, run) {
+async function withApiOverride(
+  method: 'connectGoogleDrive' | 'cancelGoogleDriveAuthorization' | 'disconnectGoogleDrive',
+  replacement: DesktopApi['connectGoogleDrive'],
+  run: () => Promise<void>,
+): Promise<void> {
   const original = desktopApi[method];
   desktopApi[method] = replacement;
   try {
@@ -88,32 +93,35 @@ async function withApiOverride(method, replacement, run) {
   }
 }
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => {
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
     resolve = done;
   });
   return { promise, resolve };
 }
 
-const disconnected = { state: 'disconnected', lastCheckedAt: null };
-const connected = { state: 'connected', lastCheckedAt: '2026-01-01T00:00:00.000Z' };
+const disconnected: DriveConnection = { state: 'disconnected', lastCheckedAt: null };
+const connected: DriveConnection = { state: 'connected', lastCheckedAt: '2026-01-01T00:00:00.000Z' };
 
-function renderConnectionHook(initialConnection, refreshDashboard) {
+function renderConnectionHook(
+  initialConnection: DriveConnection,
+  refreshDashboard: () => Promise<void>,
+) {
   return renderHook(() => useGoogleDriveConnection({ initialConnection, refreshDashboard }));
 }
 
 test('hook prevents duplicate connect requests and refreshes after connect', async () => {
   let connectCount = 0;
   let refreshCount = 0;
-  const connectResult = deferred();
+  const connectResult = deferred<DriveConnection>();
 
   await withApiOverride('connectGoogleDrive', () => {
     connectCount += 1;
     return connectResult.promise;
   }, async () => {
     const { result } = renderConnectionHook(disconnected, async () => { refreshCount += 1; });
-    let connecting;
+    let connecting!: Promise<void>;
     act(() => {
       connecting = result.current.connect();
     });
@@ -136,8 +144,8 @@ test('hook prevents duplicate connect requests and refreshes after connect', asy
 });
 
 test('hook allows cancellation while connecting and refreshes after cancellation', async () => {
-  const connectResult = deferred();
-  const cancelResult = deferred();
+  const connectResult = deferred<DriveConnection>();
+  const cancelResult = deferred<DriveConnection>();
   let cancelCount = 0;
   let refreshCount = 0;
 
@@ -147,13 +155,13 @@ test('hook allows cancellation while connecting and refreshes after cancellation
       return cancelResult.promise;
     }, async () => {
       const { result } = renderConnectionHook(disconnected, async () => { refreshCount += 1; });
-      let connecting;
+      let connecting!: Promise<void>;
       act(() => {
         connecting = result.current.connect();
       });
       assert.equal(result.current.connection?.state, 'connecting');
 
-      let cancelling;
+      let cancelling!: Promise<void>;
       act(() => {
         cancelling = result.current.cancel();
       });

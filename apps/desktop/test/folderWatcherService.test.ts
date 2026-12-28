@@ -323,11 +323,11 @@ test("resets the stability period whenever file size changes", async () => {
   await waitFor(() => inspectionCount >= 1, "the initial file size check");
   observedSize = 2;
   await waitFor(() => inspectionCount >= 2, "the first size increase");
-  assert.deepEqual(detectedPaths, []);
+  assert.equal(detectedPaths.length, 0);
 
   observedSize = 3;
   await waitFor(() => inspectionCount >= 3, "the second size increase");
-  assert.deepEqual(detectedPaths, []);
+  assert.equal(detectedPaths.length, 0);
 
   await waitFor(() => detectedPaths.includes(filePath), "the stable file");
 });

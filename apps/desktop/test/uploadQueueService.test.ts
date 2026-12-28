@@ -74,7 +74,10 @@ function makeSnapshot(filePath: string): CompletedFileSnapshot {
   };
 }
 
-function rowCount(database: DatabaseSync, table: "tracked_files" | "upload_jobs"): number {
+function rowCount(
+  database: DatabaseSync,
+  table: "tracked_files" | "upload_jobs" | "upload_activity",
+): number {
   const row = database.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get();
   if (typeof row?.count !== "number") {
     throw new Error(`Could not read the ${table} row count.`);
