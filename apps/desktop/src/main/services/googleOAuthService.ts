@@ -9,7 +9,8 @@ import type { DriveConnection } from "@musubi/contracts";
 import type {
   GoogleOAuthTokens,
   GoogleTokenStore,
-} from "./googleTokenStore";
+} from "./googleTokenStore.ts";
+import { SecureStorageError } from "./googleTokenStore.ts";
 
 const AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
@@ -17,6 +18,8 @@ const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 const CALLBACK_PATH = "/";
 const DEFAULT_CALLBACK_TIMEOUT_MS = 5 * 60 * 1_000;
 const DEFAULT_TOKEN_EXCHANGE_TIMEOUT_MS = 30_000;
+const DEFAULT_TOKEN_REFRESH_TIMEOUT_MS = 15_000;
+const ACCESS_TOKEN_REFRESH_SKEW_MS = 60_000;
 
 type CallbackOutcome =
   | { kind: "authorized"; code: string }
@@ -56,6 +59,21 @@ export interface GoogleOAuthServiceOptions {
   fetcher?: typeof fetch;
   callbackTimeoutMs?: number;
   tokenExchangeTimeoutMs?: number;
+  tokenRefreshTimeoutMs?: number;
+}
+
+export class GoogleReauthenticationRequiredError extends Error {
+  constructor(message = "Google Drive authorization is required.") {
+    super(message);
+    this.name = "GoogleReauthenticationRequiredError";
+  }
+}
+
+export class GoogleTokenRefreshError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GoogleTokenRefreshError";
+  }
 }
 
 function writeCallbackResponse(
@@ -354,8 +372,12 @@ export class GoogleOAuthService {
   private readonly fetcher: typeof fetch;
   private readonly callbackTimeoutMs: number;
   private readonly tokenExchangeTimeoutMs: number;
+  private readonly tokenRefreshTimeoutMs: number;
   private readonly options: GoogleOAuthServiceOptions;
   private activeFlow: ActiveFlow | undefined;
+  private refreshPromise: Promise<string> | undefined;
+  private reauthenticationRequired = false;
+  private disconnecting = false;
 
   constructor(options: GoogleOAuthServiceOptions) {
     this.options = options;
@@ -364,16 +386,24 @@ export class GoogleOAuthService {
       options.callbackTimeoutMs ?? DEFAULT_CALLBACK_TIMEOUT_MS;
     this.tokenExchangeTimeoutMs =
       options.tokenExchangeTimeoutMs ?? DEFAULT_TOKEN_EXCHANGE_TIMEOUT_MS;
+    this.tokenRefreshTimeoutMs =
+      options.tokenRefreshTimeoutMs ?? DEFAULT_TOKEN_REFRESH_TIMEOUT_MS;
   }
 
   async getConnection(): Promise<DriveConnection> {
     if (this.activeFlow) {
       return { state: "connecting", lastCheckedAt: null };
     }
+    if (this.reauthenticationRequired) {
+      return { state: "reauth-required", lastCheckedAt: null };
+    }
     return this.getStoredConnection();
   }
 
   private async getStoredConnection(): Promise<DriveConnection> {
+    if (this.reauthenticationRequired) {
+      return { state: "reauth-required", lastCheckedAt: null };
+    }
     try {
       return connectionFromTokens(await this.options.tokenStore.load());
     } catch (error) {
@@ -487,6 +517,7 @@ export class GoogleOAuthService {
         expiresAt: Date.now() + exchangedTokens.expires_in * 1_000,
         lastCheckedAt: new Date().toISOString(),
       });
+      this.reauthenticationRequired = false;
       return await this.getStoredConnection();
     } catch (error) {
       if (activeFlow.cancelled) {
@@ -518,8 +549,18 @@ export class GoogleOAuthService {
 
   async disconnect(): Promise<DriveConnection> {
     await this.cancelAuthorization();
-    await this.options.tokenStore.clear();
-    return await this.getConnection();
+    this.disconnecting = true;
+    try {
+      const refreshPromise = this.refreshPromise;
+      if (refreshPromise) {
+        await refreshPromise.catch(() => undefined);
+      }
+      await this.options.tokenStore.clear();
+      this.reauthenticationRequired = false;
+      return await this.getConnection();
+    } finally {
+      this.disconnecting = false;
+    }
   }
 
   async shutdown(): Promise<void> {
@@ -529,6 +570,125 @@ export class GoogleOAuthService {
       activeFlow.controller.abort();
       activeFlow.callback?.cancel();
       await activeFlow.finished;
+    }
+  }
+
+  async getAccessToken(): Promise<string> {
+    if (this.reauthenticationRequired || this.disconnecting) {
+      throw new GoogleReauthenticationRequiredError();
+    }
+
+    const tokens = await this.options.tokenStore.load();
+    if (!tokens || this.disconnecting) {
+      throw new GoogleReauthenticationRequiredError();
+    }
+    if (tokens.expiresAt > Date.now() + ACCESS_TOKEN_REFRESH_SKEW_MS) {
+      return tokens.accessToken;
+    }
+
+    return this.refreshAccessToken(tokens);
+  }
+
+  private refreshAccessToken(tokens: GoogleOAuthTokens): Promise<string> {
+    if (this.refreshPromise) {
+      return this.refreshPromise;
+    }
+
+    const refreshPromise = this.refreshStoredTokens(tokens);
+    this.refreshPromise = refreshPromise;
+    void refreshPromise.then(
+      () => {
+        if (this.refreshPromise === refreshPromise) {
+          this.refreshPromise = undefined;
+        }
+      },
+      () => {
+        if (this.refreshPromise === refreshPromise) {
+          this.refreshPromise = undefined;
+        }
+      },
+    );
+    return refreshPromise;
+  }
+
+  private async refreshStoredTokens(
+    tokens: GoogleOAuthTokens,
+  ): Promise<string> {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.tokenRefreshTimeoutMs);
+    const body = new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: tokens.refreshToken,
+      client_id: this.options.clientId,
+    });
+
+    try {
+      const response = await this.fetcher(TOKEN_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+        redirect: "error",
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        let responseBody: unknown;
+        try {
+          responseBody = await response.json();
+        } catch {
+          responseBody = undefined;
+        }
+        if (isRecord(responseBody) && responseBody.error === "invalid_grant") {
+          this.reauthenticationRequired = true;
+          throw new GoogleReauthenticationRequiredError(
+            "Google Drive authorization expired. Please reconnect your account.",
+          );
+        }
+        throw new GoogleTokenRefreshError(
+          "Google rejected the access-token refresh request.",
+        );
+      }
+
+      let responseBody: unknown;
+      try {
+        responseBody = await response.json();
+      } catch {
+        throw new GoogleTokenRefreshError(
+          "Google returned an invalid token response.",
+        );
+      }
+      const refreshedTokens = parseTokenResponse(responseBody);
+      const newTokens: GoogleOAuthTokens = {
+        accessToken: refreshedTokens.access_token,
+        refreshToken: refreshedTokens.refresh_token ?? tokens.refreshToken,
+        expiresAt: Date.now() + refreshedTokens.expires_in * 1_000,
+        lastCheckedAt: new Date().toISOString(),
+      };
+      await this.options.tokenStore.save(newTokens);
+      this.reauthenticationRequired = false;
+      return newTokens.accessToken;
+    } catch (error) {
+      if (
+        error instanceof GoogleReauthenticationRequiredError ||
+        error instanceof GoogleTokenRefreshError ||
+        error instanceof SecureStorageError
+      ) {
+        throw error;
+      }
+      if (timedOut) {
+        throw new GoogleTokenRefreshError(
+          "Google access-token refresh timed out.",
+        );
+      }
+      throw new GoogleTokenRefreshError(
+        "Google access-token refresh failed.",
+      );
+    } finally {
+      clearTimeout(timeout);
     }
   }
 

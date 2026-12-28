@@ -8,6 +8,8 @@ import {
   createLoopbackCallbackSession,
   createOAuthState,
   createPkcePair,
+  GoogleReauthenticationRequiredError,
+  GoogleTokenRefreshError,
   GoogleOAuthService,
 } from "../src/main/services/googleOAuthService.ts";
 import {
@@ -53,12 +55,14 @@ interface TestHarnessOptions {
   openExternal?: (url: string) => Promise<void>;
   callbackTimeoutMs?: number;
   tokenExchangeTimeoutMs?: number;
+  tokenRefreshTimeoutMs?: number;
   secureStorage?: SecureStorage;
 }
 
 function createHarness(options: TestHarnessOptions = {}) {
   let authorizationUrl: URL | undefined;
   let tokenRequestCount = 0;
+  const tokenStore = createTestStore(options.secureStorage);
   const fetcher =
     options.fetcher ??
     (async () => {
@@ -75,7 +79,7 @@ function createHarness(options: TestHarnessOptions = {}) {
     });
   const service = new GoogleOAuthService({
     clientId: "123456789012-test.apps.googleusercontent.com",
-    tokenStore: createTestStore(options.secureStorage),
+    tokenStore,
     openExternal: async (url) => {
       authorizationUrl = new URL(url);
       await options.openExternal?.(url);
@@ -83,10 +87,12 @@ function createHarness(options: TestHarnessOptions = {}) {
     fetcher,
     callbackTimeoutMs: options.callbackTimeoutMs,
     tokenExchangeTimeoutMs: options.tokenExchangeTimeoutMs,
+    tokenRefreshTimeoutMs: options.tokenRefreshTimeoutMs,
   });
 
   return {
     service,
+    tokenStore,
     get authorizationUrl() {
       return authorizationUrl;
     },
@@ -464,4 +470,200 @@ test("disconnect removes stored credentials and cancels any active flow", async 
   assert.equal(connection.state, "disconnected");
   assert.equal((await pendingConnection).state, "disconnected");
   await assert.rejects(fetch(redirectUri));
+});
+
+test("refreshes expired access tokens and persists them through the token store", async () => {
+  let tokenForm: URLSearchParams | undefined;
+  const harness = createHarness({
+    fetcher: async (input, init) => {
+      assert.equal(String(input), "https://oauth2.googleapis.com/token");
+      assert.equal(init?.method, "POST");
+      assert(init?.body instanceof URLSearchParams);
+      tokenForm = init.body;
+      return new Response(
+        JSON.stringify({
+          access_token: "refreshed-access-token",
+          expires_in: 3_600,
+          token_type: "Bearer",
+        }),
+        { status: 200 },
+      );
+    },
+  });
+  await harness.tokenStore.save({
+    accessToken: "expired-access-token",
+    refreshToken: "stored-refresh-token",
+    expiresAt: Date.now() - 1_000,
+    lastCheckedAt: new Date().toISOString(),
+  });
+
+  assert.equal(await harness.service.getAccessToken(), "refreshed-access-token");
+  assert(tokenForm);
+  assert.equal(tokenForm.get("grant_type"), "refresh_token");
+  assert.equal(tokenForm.get("refresh_token"), "stored-refresh-token");
+  assert.equal(
+    tokenForm.get("client_id"),
+    "123456789012-test.apps.googleusercontent.com",
+  );
+  assert.equal(tokenForm.has("client_secret"), false);
+
+  const savedTokens = await harness.tokenStore.load();
+  assert(savedTokens);
+  assert.equal(savedTokens.accessToken, "refreshed-access-token");
+  assert.equal(savedTokens.refreshToken, "stored-refresh-token");
+  assert(savedTokens.expiresAt > Date.now());
+});
+
+test("coalesces concurrent expired-token requests into one refresh", async () => {
+  let resolveResponse!: (response: Response) => void;
+  let requestCount = 0;
+  const harness = createHarness({
+    fetcher: async () => {
+      requestCount += 1;
+      return await new Promise<Response>((resolve) => {
+        resolveResponse = resolve;
+      });
+    },
+  });
+  await harness.tokenStore.save({
+    accessToken: "expired-access-token",
+    refreshToken: "stored-refresh-token",
+    expiresAt: Date.now() - 1_000,
+    lastCheckedAt: new Date().toISOString(),
+  });
+
+  const firstRequest = harness.service.getAccessToken();
+  const secondRequest = harness.service.getAccessToken();
+  const deadline = Date.now() + 1_000;
+  while (requestCount === 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  assert.equal(requestCount, 1);
+  resolveResponse(
+    new Response(
+      JSON.stringify({
+        access_token: "single-refreshed-access-token",
+        expires_in: 3_600,
+        token_type: "Bearer",
+      }),
+      { status: 200 },
+    ),
+  );
+
+  assert.deepEqual(await Promise.all([firstRequest, secondRequest]), [
+    "single-refreshed-access-token",
+    "single-refreshed-access-token",
+  ]);
+  assert.equal(requestCount, 1);
+});
+
+test("requires reconnection when Google revokes the stored refresh token", async () => {
+  const harness = createHarness({
+    fetcher: async () =>
+      new Response(
+        JSON.stringify({
+          error: "invalid_grant",
+          error_description: "private provider detail",
+        }),
+        { status: 400 },
+      ),
+  });
+  await harness.tokenStore.save({
+    accessToken: "expired-access-token",
+    refreshToken: "revoked-refresh-token",
+    expiresAt: Date.now() - 1_000,
+    lastCheckedAt: new Date().toISOString(),
+  });
+
+  await assert.rejects(
+    harness.service.getAccessToken(),
+    (error: unknown) =>
+      error instanceof GoogleReauthenticationRequiredError &&
+      !error.message.includes("private provider detail") &&
+      !error.message.includes("revoked-refresh-token"),
+  );
+  assert.equal((await harness.service.getConnection()).state, "reauth-required");
+});
+
+test("reports token refresh network failures without exposing credentials", async () => {
+  const harness = createHarness({
+    fetcher: async () => {
+      throw new Error("network error included secret-refresh-value");
+    },
+  });
+  await harness.tokenStore.save({
+    accessToken: "expired-access-token",
+    refreshToken: "secret-refresh-value",
+    expiresAt: Date.now() - 1_000,
+    lastCheckedAt: new Date().toISOString(),
+  });
+
+  await assert.rejects(
+    harness.service.getAccessToken(),
+    (error: unknown) =>
+      error instanceof GoogleTokenRefreshError &&
+      !error.message.includes("secret-refresh-value") &&
+      !error.message.includes("network error"),
+  );
+});
+
+for (const [responseLabel, responseBody] of [
+  ["malformed", "not-json"],
+  [
+    "incomplete",
+    JSON.stringify({
+      access_token: "invalid-refreshed-access-token",
+      expires_in: 3_600,
+    }),
+  ],
+] as const) {
+  test(`does not persist ${responseLabel} token refresh responses`, async () => {
+    const harness = createHarness({
+      fetcher: async () =>
+        new Response(responseBody, {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    });
+    const storedTokens = {
+      accessToken: "expired-access-token",
+      refreshToken: "stored-refresh-token",
+      expiresAt: Date.now() - 1_000,
+      lastCheckedAt: new Date().toISOString(),
+    };
+    await harness.tokenStore.save(storedTokens);
+
+    await assert.rejects(
+      harness.service.getAccessToken(),
+      (error: unknown) => error instanceof GoogleTokenRefreshError,
+    );
+    assert.deepEqual(await harness.tokenStore.load(), storedTokens);
+  });
+}
+
+test("times out token refresh requests safely", async () => {
+  const harness = createHarness({
+    tokenRefreshTimeoutMs: 10,
+    fetcher: async (_input, init) =>
+      await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("aborted", "AbortError")),
+          { once: true },
+        );
+      }),
+  });
+  await harness.tokenStore.save({
+    accessToken: "expired-access-token",
+    refreshToken: "stored-refresh-token",
+    expiresAt: Date.now() - 1_000,
+    lastCheckedAt: new Date().toISOString(),
+  });
+
+  await assert.rejects(
+    harness.service.getAccessToken(),
+    (error: unknown) =>
+      error instanceof GoogleTokenRefreshError &&
+      error.message === "Google access-token refresh timed out.",
+  );
 });
